@@ -32,6 +32,14 @@ pub struct JitStats {
     pub cached_programs: usize,
     /// Total resident native machine-code bytes in the JIT slab pool.
     pub cached_native_bytes: usize,
+    /// Resident executable slab pool bytes (including tiered slab generations when active).
+    pub resident_slab_bytes: usize,
+    /// Number of block-end epochs observed by adaptive cache reclaim.
+    pub block_ends: u64,
+    /// Cumulative contracts evicted by adaptive cache reclaim.
+    pub reclaim_evicted: u64,
+    /// Cumulative generational slab rotations performed by adaptive cache reclaim.
+    pub reclaim_rotations: u64,
 }
 
 /// Process- or session-wide shared native EVM JIT runner.
@@ -152,6 +160,9 @@ impl SharedJitRunner {
         #[cfg(feature = "jit")]
         {
             let st = self.runner.stats();
+            let tiered = self.runner.tiered_stats();
+            let reclaim = self.runner.reclaim_stats();
+            let cached_native_bytes = self.runner.cached_native_bytes();
             JitStats {
                 frames_seen: st.frames_seen,
                 frames_executed_native: st.frames_executed_native,
@@ -161,7 +172,11 @@ impl SharedJitRunner {
                 frames_fallback: st.frames_fallback,
                 frames_mid_fallback: st.frames_mid_fallback,
                 cached_programs: self.runner.cached_program_count(),
-                cached_native_bytes: self.runner.cached_native_bytes(),
+                cached_native_bytes,
+                resident_slab_bytes: tiered.map_or(cached_native_bytes, |t| t.resident_bytes),
+                block_ends: reclaim.map_or(0, |r| r.block_ends),
+                reclaim_evicted: reclaim.map_or(0, |r| r.phase_a_evicted),
+                reclaim_rotations: reclaim.map_or(0, |r| r.young_rotations + r.prot_rotations),
             }
         }
         #[cfg(not(feature = "jit"))]

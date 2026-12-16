@@ -1510,6 +1510,11 @@ impl<N: Network> Backend<N> {
         }
     }
 
+    /// Returns the shared native EVM JIT runner attached to this backend, if any.
+    pub const fn jit_runner(&self) -> Option<&foundry_evm_core::jit::SharedJitRunner> {
+        self.jit_runner.as_ref()
+    }
+
     /// Returns the `TimeManager` responsible for timestamps
     pub const fn time(&self) -> &TimeManager {
         &self.time
@@ -13572,3 +13577,6 @@ mod tests {
         assert!(matches!(err, BlockchainError::TransactionNotFound), "{err:?}");
     }
 }
+
+#[cfg(test)]
+mod jit_reclaim_tests;
