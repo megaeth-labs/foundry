@@ -11,6 +11,7 @@ use foundry_evm_core::{
         BlockEnvFor, EthEvmNetwork, EvmEnvFor, EvmFactoryFor, FoundryEvmFactory, FoundryEvmNetwork,
         SpecFor, TempoEvmNetwork, TransactionRequestFor,
     },
+    jit::SharedJitRunner,
 };
 use foundry_evm_networks::NetworkConfigs;
 
@@ -42,6 +43,8 @@ pub struct ExecutorBuilder<FEN: FoundryEvmNetwork> {
     /// The spec override. When `None`, the spec of the environment is preserved.
     spec: Option<SpecFor<FEN>>,
     legacy_assertions: bool,
+    /// Optional shared native JIT runner to attach to the executor's backend.
+    jit_runner: Option<SharedJitRunner>,
 }
 
 impl<FEN: FoundryEvmNetwork> Default for ExecutorBuilder<FEN> {
@@ -52,6 +55,7 @@ impl<FEN: FoundryEvmNetwork> Default for ExecutorBuilder<FEN> {
             gas_limit: None,
             spec: None,
             legacy_assertions: false,
+            jit_runner: None,
         }
     }
 }
@@ -102,6 +106,13 @@ impl<FEN: FoundryEvmNetwork> ExecutorBuilder<FEN> {
         self
     }
 
+    /// Sets the shared native JIT runner attached to the built executor's backend.
+    #[inline]
+    pub fn jit_runner(mut self, jit_runner: Option<SharedJitRunner>) -> Self {
+        self.jit_runner = jit_runner;
+        self
+    }
+
     /// Builds the executor as configured.
     ///
     /// `tx` holds the transaction defaults, such as the sender and gas price, of the executor's
@@ -111,12 +122,15 @@ impl<FEN: FoundryEvmNetwork> ExecutorBuilder<FEN> {
         self,
         mut evm_env: EvmEnvFor<FEN>,
         tx: TransactionRequestFor<FEN>,
-        db: Backend<FEN>,
+        mut db: Backend<FEN>,
         // TODO(monad-fen-lifecycle): Remove this argument after the backend's Monad fork-position
         // migration and the Celo factory configuration cleanup are complete.
         networks: NetworkConfigs,
     ) -> Executor<FEN> {
-        let Self { mut stack, gas_limit, spec, legacy_assertions, .. } = self;
+        let Self { mut stack, gas_limit, spec, legacy_assertions, jit_runner } = self;
+        if let Some(jit_runner) = jit_runner {
+            db.set_jit_runner(Some(jit_runner));
+        }
         if stack.block.is_none() {
             stack.block = Some(evm_env.block);
         }

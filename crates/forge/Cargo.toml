@@ -135,7 +135,8 @@ blst.workspace = true
 commonware-codec.workspace = true
 
 [features]
-default = ["jemalloc", "asm-keccak", "optimism"]
+default = ["jemalloc", "asm-keccak", "optimism", "jit"]
+jit = ["foundry-evm/jit", "forge-script/jit"]
 asm-keccak = ["alloy-primitives/asm-keccak"]
 jemalloc = ["foundry-cli/jemalloc"]
 mimalloc = ["foundry-cli/mimalloc"]

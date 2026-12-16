@@ -28,7 +28,7 @@ use clap::Parser;
 use evm2::EvmFeatures;
 use eyre::{Result, WrapErr};
 use foundry_cli::{
-    opts::{ChainValueParser, RpcOpts, TracingArgs, TransactionOpts},
+    opts::{ChainValueParser, JitArgs, RpcOpts, TracingArgs, TransactionOpts},
     utils::{TraceResult, get_provider, load_config_from_provider, parse_ether_value},
 };
 use foundry_common::{
@@ -195,6 +195,10 @@ pub struct CallArgs {
 
     #[command(flatten)]
     pub overrides: CallOverrideOpts,
+
+    /// Native EVM JIT compilation options.
+    #[command(flatten)]
+    pub jit: JitArgs,
 }
 
 #[derive(Debug, Parser)]
@@ -1020,7 +1024,9 @@ impl figment::Provider for CallArgs {
             map.insert("chain_id".into(), chain.id().into());
         }
 
-        Ok(Map::from([(Config::selected_profile(), map)]))
+        let mut data = Map::from([(Config::selected_profile(), map)]);
+        self.jit.apply_to_global_dict(data.entry(Profile::Global).or_default());
+        Ok(data)
     }
 }
 

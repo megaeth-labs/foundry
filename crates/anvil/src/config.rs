@@ -44,7 +44,7 @@ use foundry_common::{
     ALCHEMY_FREE_TIER_CUPS, NON_ARCHIVE_NODE_WARNING, REQUEST_TIMEOUT,
     provider::{ProviderBuilder, RetryProvider, is_rpc_method_not_found, redact_url},
 };
-use foundry_config::Config;
+use foundry_config::{Config, JitConfig};
 use foundry_evm_core::{
     backend::account_fetch_policy_for_source, constants::DEFAULT_CREATE2_DEPLOYER,
     utils::get_blob_params_by_hardfork,
@@ -360,6 +360,8 @@ pub struct NodeConfig {
     pub slots_in_an_epoch: u64,
     /// The memory limit per EVM execution in bytes.
     pub memory_limit: Option<u64>,
+    /// Native EVM JIT compilation settings.
+    pub jit: JitConfig,
     /// Factory used by `anvil` to extend the EVM's precompiles.
     pub precompile_factory: Option<Arc<dyn PrecompileFactory>>,
     /// Networks to enable features for.
@@ -733,6 +735,7 @@ impl Default for NodeConfig {
             disable_pool_balance_checks: false,
             slots_in_an_epoch: DEFAULT_SLOTS_IN_AN_EPOCH,
             memory_limit: None,
+            jit: JitConfig::default(),
             precompile_factory: None,
             networks: Default::default(),
             #[cfg(feature = "base")]
@@ -790,6 +793,13 @@ impl NodeConfig {
     #[must_use]
     pub const fn with_memory_limit(mut self, mems_value: Option<u64>) -> Self {
         self.memory_limit = mems_value;
+        self
+    }
+
+    /// Sets the native EVM JIT compilation configuration.
+    #[must_use]
+    pub const fn with_jit(mut self, jit: JitConfig) -> Self {
+        self.jit = jit;
         self
     }
 

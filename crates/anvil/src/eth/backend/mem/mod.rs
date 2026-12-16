@@ -1354,6 +1354,8 @@ pub struct Backend<N: Network> {
     slots_in_an_epoch: u64,
     /// Precompiles to inject to the EVM.
     precompile_factory: Option<Arc<dyn PrecompileFactory>>,
+    /// Shared native EVM JIT runner reused across all mined blocks and calls.
+    jit_runner: Option<foundry_evm_core::jit::SharedJitRunner>,
     /// Prevent race conditions during mining
     mining: Arc<tokio::sync::Mutex<()>>,
     /// Test-only synchronization point after database commit and before canonical publication.
@@ -1403,6 +1405,7 @@ impl<N: Network> Clone for Backend<N> {
             node_config: self.node_config.clone(),
             slots_in_an_epoch: self.slots_in_an_epoch,
             precompile_factory: self.precompile_factory.clone(),
+            jit_runner: self.jit_runner.clone(),
             mining: self.mining.clone(),
             #[cfg(test)]
             mining_commit_hook: self.mining_commit_hook.clone(),
@@ -3145,6 +3148,7 @@ impl<N: Network> Backend<N> {
             precompile_overrides: PrecompileOverrides::default(),
             fork_source_chain_id: self.get_fork().map(|fork| fork.chain_id()),
             base_activation_admin,
+            jit_runner: self.jit_runner.clone(),
         }
     }
 
@@ -3440,6 +3444,9 @@ impl<N: Network> Backend<N> {
             );
             let output = executor.inspector.take_deferred_output();
             let (result, state, bal) = executor.finish()?;
+            if let Some(jit_runner) = &self.jit_runner {
+                jit_runner.on_block_end(evm_env.block_env.number.saturating_to());
+            }
             Ok(ExecutedBlock { pool, result, state, bal, output })
         })
     }
@@ -5190,6 +5197,8 @@ impl<N: Network> Backend<N> {
         let base_activation_admin = node_config.read().await.base_activation_admin;
         let time = TimeManager::with_clock(start_timestamp, node_config.read().await.clock.clone());
         time.set_allow_equal_timestamps(node_config.read().await.allow_equal_timestamps);
+        let jit_runner =
+            foundry_evm_core::jit::SharedJitRunner::from_config(&node_config.read().await.jit);
 
         let backend = Self {
             db,
@@ -5218,6 +5227,7 @@ impl<N: Network> Backend<N> {
             node_config,
             slots_in_an_epoch,
             precompile_factory,
+            jit_runner,
             mining: Arc::new(tokio::sync::Mutex::new(())),
             #[cfg(test)]
             mining_commit_hook: Default::default(),

@@ -33,8 +33,11 @@ const SPECIAL_ENV: &[(&str, &[&str])] = &[
 ];
 
 /// Environment variables read by providers other than the prefixed ones, and the keys they set.
-const OTHER_ENV: &[(&str, &str)] =
-    &[("ETHERSCAN_API_KEY", "etherscan_api_key"), ("FOUNDRY_CHAIN", "chain_id")];
+const OTHER_ENV: &[(&str, &str)] = &[
+    ("ETHERSCAN_API_KEY", "etherscan_api_key"),
+    ("FOUNDRY_CHAIN", "chain_id"),
+    ("FOUNDRY_JIT", "jit.enabled"),
+];
 
 /// Legacy names that the providers rewrite to a key, rather than serde aliases.
 const OTHER_ALIASES: &[(&str, &str)] = &[("chain", "chain_id"), ("solc_version", "solc")];

@@ -63,6 +63,7 @@ tempo-contracts.workspace = true
 # evm2
 evm2.workspace = true
 evm2-macros.workspace = true
+evm2-myelin = { workspace = true, optional = true }
 tempo-evm.workspace = true
 tempo-hardfork.workspace = true
 tempo-precompiles.workspace = true
@@ -96,7 +97,8 @@ path = "tests/base_replay.rs"
 required-features = ["base"]
 
 [features]
-default = ["optimism"]
+default = ["optimism", "jit"]
+jit = ["dep:evm2-myelin"]
 monad = [
     "dep:monad-evm2",
     "foundry-evm-hardforks/monad",

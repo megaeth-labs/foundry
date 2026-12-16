@@ -136,6 +136,10 @@ pub use coverage::{CoverageConfig, CoverageReportKind, parse_lcov_version};
 mod trace;
 pub use trace::TracingConfig;
 
+mod jit;
+pub(crate) use jit::FoundryJitEnvProvider;
+pub use jit::{DEFAULT_JIT_CACHE_MB, JitCompilePolicy, JitCompileUnit, JitConfig};
+
 mod fee;
 pub use fee::Eip1559FeeEstimatePreset;
 
@@ -1054,6 +1058,14 @@ pub struct Config {
     /// that applies to every profile; a profile's own table takes precedence. Command-line trace
     /// options override or extend them for one command.
     pub tracing: TracingConfig,
+    /// Settings for native EVM JIT compilation.
+    ///
+    /// Declare them in a `[profile.<name>.jit]` table, or in a standalone `[jit]` table that
+    /// applies to every profile; a profile's own table takes precedence. Environment variables
+    /// (`FOUNDRY_JIT`, `FOUNDRY_JIT_UNIT`, `FOUNDRY_JIT_POLICY`, `FOUNDRY_JIT_CACHE_MB`) and
+    /// command-line flags (`--jit`, `--no-jit`, `--jit-unit`, `--jit-policy`, `--jit-cache-mb`)
+    /// override these values with `CLI > Env > foundry.toml` precedence.
+    pub jit: JitConfig,
     /// Whether to allow the `vm.ffi` and `vm.tryFfi` cheatcodes to run external commands.
     ///
     /// **Warning:** enabling this lets tests and scripts run arbitrary programs on your machine
@@ -2070,6 +2082,7 @@ impl Config {
         "coverage",
         "mutation",
         "tracing",
+        "jit",
         "labels",
         "dependencies",
         "soldeer",
@@ -2450,8 +2463,10 @@ impl Config {
                         .ignore_empty(true)
                         // `FOUNDRY_CHAIN` is an alias, so `FOUNDRY_CHAIN_ID` takes precedence.
                         .filter(|key| {
-                            // `FoundryEtherscanEnvProvider` routes this one by its value.
+                            // `FoundryEtherscanEnvProvider` and `FoundryJitEnvProvider` route
+                            // these by their values.
                             key != "ETHERSCAN_API_KEY"
+                                && key != "JIT"
                                 && (key != "CHAIN"
                                     || Env::var("FOUNDRY_CHAIN_ID")
                                         .is_none_or(|value| value.is_empty()))
@@ -2461,6 +2476,7 @@ impl Config {
                         .legacy_labels(),
                 )
                 .merge(FoundryEtherscanEnvProvider)
+                .merge(FoundryJitEnvProvider)
                 .select(profile.clone());
         }
 
@@ -4778,6 +4794,7 @@ impl Default for Config {
             coverage: CoverageConfig::default(),
             mutation: MutationConfig::default(),
             tracing: TracingConfig::default(),
+            jit: JitConfig::default(),
             always_use_create_2_factory: false,
             eip1559_fee_estimate: Eip1559FeeEstimatePreset::default(),
             ffi: false,

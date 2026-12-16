@@ -32,6 +32,7 @@ use evm2::{
 };
 use foundry_evm_core::{
     evm::{FoundryTxConversion, celo_transfer},
+    jit::SharedJitRunner,
     precompiles::{EC_RECOVER, P256_VERIFY},
 };
 use foundry_evm_hardforks::FoundryHardfork;
@@ -492,6 +493,8 @@ pub struct EvmOptions {
     pub fork_source_chain_id: Option<u64>,
     /// Base activation registry admin.
     pub base_activation_admin: Option<Address>,
+    /// Shared native EVM JIT runner attached to EVMs created with these options.
+    pub jit_runner: Option<SharedJitRunner>,
 }
 
 /// Precompile changes requested by state overrides.
@@ -515,6 +518,7 @@ impl Default for EvmOptions {
             precompile_overrides: PrecompileOverrides::default(),
             fork_source_chain_id: None,
             base_activation_admin: None,
+            jit_runner: None,
         }
     }
 }
@@ -615,6 +619,9 @@ pub fn build_evm<'a, N: AnvilEvmNetwork>(
     }
     precompiles.moved_from.extend(code.iter().copied());
     evm.set_precompiles(precompiles);
+    if let Some(jit_runner) = &opts.jit_runner {
+        jit_runner.attach(&mut evm);
+    }
     Ok(evm)
 }
 
@@ -986,5 +993,65 @@ mod tests {
         let converted = EthEvmNetwork::transaction_envelope(&envelope).unwrap();
         assert_eq!(converted, decode_envelope::<EthEvmNetwork>(&envelope).unwrap());
         assert!(std::ptr::eq(converted.input().as_ptr(), envelope.input().as_ptr()));
+    }
+
+    #[test]
+    fn anvil_build_evm_attaches_shared_jit_runner_and_executes_natively() {
+        use crate::{eth::backend::db::Db, mem::in_memory_db::MemDb};
+        use alloy_consensus::TxLegacy;
+        use alloy_primitives::TxKind;
+        use foundry_config::{JitCompilePolicy, JitCompileUnit, JitConfig};
+
+        let Some(jit) = SharedJitRunner::from_config(&JitConfig {
+            enabled: true,
+            unit: JitCompileUnit::Contract,
+            policy: JitCompilePolicy::Immediate,
+            cache_mb: Some(32),
+        }) else {
+            return;
+        };
+
+        let mut db = MemDb::default();
+        let caller = Address::repeat_byte(0x11);
+        let target = Address::repeat_byte(0x22);
+        // PUSH1 42; PUSH0; MSTORE; PUSH1 32; PUSH0; RETURN
+        let code = Bytes::from_static(&[0x60, 0x2a, 0x5f, 0x52, 0x60, 0x20, 0x5f, 0xf3]);
+        db.insert_account(
+            caller,
+            evm2::evm::AccountInfo::new(U256::from(10u64.pow(18)), 0, Default::default(), None),
+        );
+        let bytecode = evm2::bytecode::Bytecode::new_raw(code);
+        let code_hash = bytecode.hash_slow();
+        db.insert_account(
+            target,
+            evm2::evm::AccountInfo::new(U256::ZERO, 1, code_hash, Some(bytecode)),
+        );
+
+        let env = EvmEnv::default();
+        let tx = Recovered::new_unchecked(
+            evm2::ethereum::TxEnvelope::Legacy(TxLegacy {
+                gas_limit: 100_000,
+                to: TxKind::Call(target),
+                ..Default::default()
+            }),
+            caller,
+        );
+
+        let interp_opts = EvmOptions::default();
+        let mut evm_interp = build_evm::<EthEvmNetwork>(&db, &env, &interp_opts).unwrap();
+        let interp_res = evm_interp.transact(&tx).unwrap().discard();
+
+        let jit_opts = EvmOptions { jit_runner: Some(jit.clone()), ..Default::default() };
+        let mut evm_jit = build_evm::<EthEvmNetwork>(&db, &env, &jit_opts).unwrap();
+        let jit_res = evm_jit.transact(&tx).unwrap().discard();
+
+        assert_eq!(jit_res.is_success(), interp_res.is_success());
+        assert_eq!(jit_res.total_gas_spent, interp_res.total_gas_spent);
+        assert_eq!(jit_res.output, interp_res.output);
+        assert_eq!(U256::from_be_slice(&jit_res.output), U256::from(42));
+        assert!(jit.stats().frames_executed_native > 0, "expected native execution in anvil");
+
+        jit.on_block_end(1);
+        jit.on_block_end(2);
     }
 }

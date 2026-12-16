@@ -2398,6 +2398,67 @@
       "description": "Cumulative time budget, in seconds, for identifying trace contracts through Sourcify and\nEtherscan.\n\nOnce the budget is spent, Foundry renders the trace with the identification results it\nhas already received. The same value also bounds fetching verified sources for\n`decode_external_storage`.\n\nSet it to `0` to disable all external trace identification, including OpenChain\nsignature lookups. The `--disable-external-identification` flag does the same for a\nsingle command. Neither prevents Foundry from downloading compiler versions."
     },
     {
+      "key": "jit",
+      "section": "jit",
+      "type": "table",
+      "table": true,
+      "default": null,
+      "description": "Settings for native EVM JIT compilation.\n\nDeclare them in a `[profile.<name>.jit]` table, or in a standalone `[jit]` table that\napplies to every profile; a profile's own table takes precedence. Environment variables\n(`FOUNDRY_JIT`, `FOUNDRY_JIT_UNIT`, `FOUNDRY_JIT_POLICY`, `FOUNDRY_JIT_CACHE_MB`) and\ncommand-line flags (`--jit`, `--no-jit`, `--jit-unit`, `--jit-policy`, `--jit-cache-mb`)\noverride these values with `CLI > Env > foundry.toml` precedence."
+    },
+    {
+      "key": "jit.enabled",
+      "section": "jit",
+      "type": "boolean",
+      "table": false,
+      "default": "false",
+      "env": [
+        "FOUNDRY_JIT_ENABLED",
+        "FOUNDRY_JIT"
+      ],
+      "description": "Whether native EVM JIT compilation is enabled.\n\nOff by default. Enable it here, with `FOUNDRY_JIT=true` (or `FOUNDRY_JIT_ENABLED=true`),\nor for one command with `--jit`. On unsupported platforms or when opcode-level stepping\ninspectors (such as `-vvvv` traces, coverage, or the debugger) are active, execution falls\nback transparently to the interpreter."
+    },
+    {
+      "key": "jit.unit",
+      "section": "jit",
+      "type": "string",
+      "table": false,
+      "default": "\"function\"",
+      "values": [
+        "function",
+        "contract"
+      ],
+      "env": [
+        "FOUNDRY_JIT_UNIT"
+      ],
+      "description": "Granularity at which bytecode is compiled (`function` or `contract`).\n\n- `function`: compiles only invoked function/selector units on demand, minimizing compile\n  latency across large test suites and diverse workloads.\n- `contract`: compiles the full contract bytecode as a single unit, maximizing steady-state\n  throughput for hot contracts."
+    },
+    {
+      "key": "jit.policy",
+      "section": "jit",
+      "type": "string",
+      "table": false,
+      "default": "\"adaptive\"",
+      "values": [
+        "adaptive",
+        "immediate"
+      ],
+      "env": [
+        "FOUNDRY_JIT_POLICY"
+      ],
+      "description": "Compilation trigger and code-cache lifecycle policy (`adaptive` or `immediate`).\n\n- `adaptive`: compiles once invocation and compute-gas thresholds are met and reclaims\n  stale code caches automatically.\n- `immediate`: compiles on first invocation without waiting for warm-up thresholds."
+    },
+    {
+      "key": "jit.cache_mb",
+      "section": "jit",
+      "type": "integer",
+      "table": false,
+      "default": null,
+      "env": [
+        "FOUNDRY_JIT_CACHE_MB"
+      ],
+      "description": "Maximum resident native code-cache size in MiB.\n\nDefaults to `128` MiB when unset."
+    },
+    {
       "key": "ffi",
       "section": null,
       "type": "boolean",

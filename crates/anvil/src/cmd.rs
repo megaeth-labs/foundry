@@ -14,8 +14,9 @@ use alloy_signer_local::coins_bip39::{English, Entropy, Mnemonic, WordCount};
 use anvil_server::ServerConfig;
 use clap::Parser;
 use core::fmt;
+use foundry_cli::opts::JitArgs;
 use foundry_common::{sh_err, sh_warn, shell};
-use foundry_config::{Chain, Config, FigmentProviders};
+use foundry_config::{Chain, Config, FigmentProviders, JitConfig};
 use foundry_evm_hardforks::FoundryHardfork;
 use foundry_evm_networks::NetworkConfigs;
 use foundry_primitives::FoundryReceiptEnvelope;
@@ -327,6 +328,11 @@ impl NodeArgs {
             networks
         };
 
+        let base_jit = Config::load_with_providers(FigmentProviders::Anvil)
+            .map(|cfg| cfg.jit)
+            .unwrap_or_else(|_| JitConfig::default());
+        let jit = self.evm.jit.resolve(&base_jit);
+
         let config = NodeConfig::default()
             .with_gas_limit(self.evm.gas_limit)
             .disable_block_gas_limit(self.evm.disable_block_gas_limit)
@@ -399,6 +405,7 @@ impl NodeArgs {
             .with_disable_pool_balance_checks(self.evm.disable_pool_balance_checks)
             .with_slots_in_an_epoch(self.slots_in_an_epoch)
             .with_memory_limit(self.evm.memory_limit)
+            .with_jit(jit)
             .with_cache_path(self.cache_path)
             .with_funded_accounts(funded_accounts);
         #[cfg(feature = "base")]
@@ -782,6 +789,10 @@ pub struct AnvilEvmArgs {
     /// The memory limit per EVM execution in bytes.
     #[arg(long)]
     pub memory_limit: Option<u64>,
+
+    /// Native EVM JIT compilation options.
+    #[command(flatten)]
+    pub jit: JitArgs,
 
     #[command(flatten)]
     pub networks: NetworkConfigs,

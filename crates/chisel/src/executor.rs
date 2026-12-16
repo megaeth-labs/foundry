@@ -10,7 +10,10 @@ use eyre::{Result, WrapErr};
 use foundry_compilers::Artifact;
 use foundry_evm::{
     backend::Backend,
-    core::evm::{EvmFactoryFor, FoundryEvmNetwork},
+    core::{
+        evm::{EvmFactoryFor, FoundryEvmNetwork},
+        jit::SharedJitRunner,
+    },
     decode::decode_console_logs,
     inspectors::CheatsConfig,
     opts::{ExecutionSpecContext, resolve_execution_spec},
@@ -309,7 +312,7 @@ impl<FEN: FoundryEvmNetwork> SessionSource<FEN> {
             backend.clone()
         } else {
             let opts = &self.config.evm_opts;
-            let backend = Backend::spawn_source(
+            let mut backend = Backend::spawn_source(
                 opts.get_fork(
                     &self.config.foundry_config,
                     opts.env.chain_id.unwrap_or_default(),
@@ -317,6 +320,9 @@ impl<FEN: FoundryEvmNetwork> SessionSource<FEN> {
                 ),
                 opts.local_evm_env::<FEN>(),
             )?;
+            if let Some(jit_runner) = SharedJitRunner::from_config(&opts.jit) {
+                backend.set_jit_runner(Some(jit_runner));
+            }
             self.config.cached_backend = Some(backend.clone());
             backend
         };

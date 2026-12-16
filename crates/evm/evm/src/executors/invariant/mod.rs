@@ -1065,6 +1065,9 @@ impl<'a, FEN: FoundryEvmNetwork> InvariantExecutor<'a, FEN> {
         let mut frontier_recorder = FuzzFrontierRecorder::new(frontier_limit);
         // The campaign deadline must not cancel the initial invariant check, or an initial-state
         // failure is dropped. `prepare_worker` installs it right after that check.
+        if executor.backend().jit_runner().is_some() {
+            executor.inspector_mut().set_defer_cancellation_step_poll(true);
+        }
         executor.inspector_mut().set_early_exit(campaign_state.early_exit().clone());
         // Workers run on separate threads, so each gets its own copy of the active context's code.
         if worker_count > 1 {
@@ -1914,6 +1917,9 @@ impl<'a, FEN: FoundryEvmNetwork> InvariantExecutor<'a, FEN> {
                 &mut failures
             },
         )?;
+        if executor.backend().jit_runner().is_some() {
+            executor.inspector_mut().set_defer_cancellation_step_poll(true);
+        }
         executor.inspector_mut().set_execution_cancellation(cancellation);
         if let Some(fuzzer) = executor.inspector_mut().fuzzer.as_mut() {
             let _ = fuzzer.take_observed_calls();

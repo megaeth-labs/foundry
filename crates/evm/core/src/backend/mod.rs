@@ -33,6 +33,7 @@ use crate::{
         merge_untracked_nested_changes,
     },
     fork::{BlockEnv, CreateFork, Fork as RemoteFork, ForkId, ForkResult, MultiFork},
+    jit::SharedJitRunner,
     opts::{EvmOpts, ExecutionSpecContext},
     utils::{
         apply_chain_and_block_specific_env_changes_for_chain,
@@ -278,6 +279,7 @@ impl<FEN: FoundryEvmNetwork> Backend<FEN> {
     pub fn clone_empty_with_env(&self, env: EvmEnvFor<FEN>) -> Self {
         let mut backend = Self::with_fork_manager(self.forks.clone(), EmptyDB::default(), env);
         backend.set_networks(self.networks);
+        backend.set_jit_runner(self.lifecycle.jit_runner().cloned());
         backend
     }
 
@@ -290,11 +292,13 @@ impl<FEN: FoundryEvmNetwork> Backend<FEN> {
     ) -> eyre::Result<()> {
         let networks = self.networks;
         let forks = self.forks.clone();
+        let jit_runner = self.lifecycle.jit_runner().cloned();
         *self = match fork {
             Some(fork) => Self::new_fork(forks, fork, |_, _| {})?,
             None => Self::new(forks, None, local_env)?,
         };
         self.set_networks(networks);
+        self.set_jit_runner(jit_runner);
         Ok(())
     }
 
@@ -357,6 +361,16 @@ impl<FEN: FoundryEvmNetwork> Backend<FEN> {
     /// Returns the execution lifecycle, for read-only inspection of contexts and forks.
     pub const fn lifecycle(&self) -> &ExecutionLifecycle<EvmFactoryFor<FEN>> {
         &self.lifecycle
+    }
+
+    /// Returns the shared native JIT runner attached to EVMs created by this backend, if any.
+    pub const fn jit_runner(&self) -> Option<&SharedJitRunner> {
+        self.lifecycle.jit_runner()
+    }
+
+    /// Sets the shared native JIT runner attached to EVMs created by this backend.
+    pub fn set_jit_runner(&mut self, jit_runner: Option<SharedJitRunner>) {
+        self.lifecycle.set_jit_runner(jit_runner);
     }
 
     /// Returns the environment of the active context, as of the last park, with a fork's own chain

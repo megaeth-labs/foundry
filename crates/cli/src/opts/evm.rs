@@ -1,6 +1,9 @@
 //! CLI arguments for configuring the EVM settings.
 
-use crate::{opts::RpcCommonOpts, utils::parse_uint};
+use crate::{
+    opts::{JitArgs, RpcCommonOpts},
+    utils::parse_uint,
+};
 use alloy_primitives::{Address, B256, U256};
 use clap::Parser;
 use foundry_common::shell;
@@ -166,6 +169,11 @@ pub struct EvmArgs {
     #[command(flatten)]
     #[serde(skip)]
     pub networks: NetworkConfigs,
+
+    /// Native EVM JIT compilation options.
+    #[command(flatten)]
+    #[serde(skip)]
+    pub jit: JitArgs,
 }
 
 // Make this set of options a `figment::Provider` so that it can be merged into the `Config`
@@ -245,6 +253,7 @@ impl Provider for EvmArgs {
                 .or_default()
                 .insert("fork_prefetch".to_string(), true.into());
         }
+        self.jit.apply_to_global_dict(data.entry(Profile::Global).or_default());
         Ok(data)
     }
 }

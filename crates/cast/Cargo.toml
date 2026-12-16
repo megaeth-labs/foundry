@@ -132,7 +132,8 @@ base64.workspace = true
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 
 [features]
-default = ["jemalloc", "asm-keccak", "optimism"]
+default = ["jemalloc", "asm-keccak", "optimism", "jit"]
+jit = ["foundry-evm/jit"]
 asm-keccak = ["alloy-primitives/asm-keccak"]
 jemalloc = ["foundry-cli/jemalloc"]
 mimalloc = ["foundry-cli/mimalloc"]

@@ -34,6 +34,7 @@ use super::{
 };
 use crate::{
     backend::{RevertStateSnapshotAction, transaction_error},
+    jit::SharedJitRunner,
     state_snapshot::StateSnapshots,
 };
 use alloy_consensus::{Typed2718, transaction::Recovered};
@@ -466,6 +467,8 @@ pub struct ExecutionLifecycle<F: FoundryEvmFactory> {
     /// Number of transactions begun, which tells whether a snapshot was taken in the running
     /// transaction.
     transactions: u64,
+    /// Optional shared native JIT runner attached to EVMs created by this lifecycle.
+    jit_runner: Option<SharedJitRunner>,
 }
 
 impl<F: FoundryEvmFactory> Clone for ExecutionLifecycle<F> {
@@ -479,6 +482,7 @@ impl<F: FoundryEvmFactory> Clone for ExecutionLifecycle<F> {
             tx_original: self.tx_original.clone(),
             switch_slots: self.switch_slots.clone(),
             transactions: self.transactions,
+            jit_runner: self.jit_runner.clone(),
         }
     }
 }
@@ -502,6 +506,24 @@ impl<F: FoundryEvmFactory> ExecutionLifecycle<F> {
             tx_original: AddressMap::default(),
             switch_slots: AddressMap::default(),
             transactions: 0,
+            jit_runner: None,
+        }
+    }
+
+    /// Returns the shared native JIT runner attached to EVMs built by this lifecycle, if any.
+    pub const fn jit_runner(&self) -> Option<&SharedJitRunner> {
+        self.jit_runner.as_ref()
+    }
+
+    /// Sets the shared native JIT runner attached to EVMs built by this lifecycle.
+    pub fn set_jit_runner(&mut self, jit_runner: Option<SharedJitRunner>) {
+        self.jit_runner = jit_runner;
+    }
+
+    #[inline]
+    fn attach_jit(&self, evm: &mut Evm<'_, F::Types>) {
+        if let Some(jit_runner) = &self.jit_runner {
+            jit_runner.attach(evm);
         }
     }
 
@@ -578,14 +600,16 @@ impl<F: FoundryEvmFactory> ExecutionLifecycle<F> {
         let context = self.active();
         let db = context.db.clone_backing();
         let env = context.env;
-        match &context.cache {
+        let mut evm = match &context.cache {
             None => self.factory.create_evm(db, env),
             Some(cache) => {
                 let factory = self.factory.configure_for(&db, &env);
                 let view = AcceptedView { cache: Arc::clone(cache), backing: db };
                 factory.new_evm_with_ext(view, env, context.ext.get())
             }
-        }
+        };
+        self.attach_jit(&mut evm);
+        evm
     }
 
     /// Accepts `evm`'s state, environment and network extension state into the active context. A
@@ -1071,6 +1095,7 @@ impl<F: FoundryEvmFactory> ExecutionLifecycle<F> {
         let mut executor = self.factory.configure_for(&db, &env).new_evm_with_ext(db, env, ext);
         *executor.state_mut() = state;
         self.sync_database_policy(&mut executor);
+        self.attach_jit(&mut executor);
         executor
     }
 
@@ -1101,6 +1126,7 @@ impl<F: FoundryEvmFactory> ExecutionLifecycle<F> {
         *frame.state_mut() = unsafe { mem::transmute::<State<'_>, State<'a>>(state) };
         *frame.tx_env_mut() = mem::take(evm.tx_env_mut());
         self.sync_database_policy(&mut frame);
+        self.attach_jit(&mut frame);
         frame
     }
 
@@ -1173,6 +1199,7 @@ impl<F: FoundryEvmFactory> ExecutionLifecycle<F> {
         // A context that never ran gets its network genesis before the transaction.
         let is_forked = db.is_forked_mode();
         let mut executor = factory.new_evm_with_ext(db, env, ext);
+        self.attach_jit(&mut executor);
         if let Some(cache) = &context.cache {
             executor.state_mut().overlay_db_mut().cache = Cache::clone(cache);
         }

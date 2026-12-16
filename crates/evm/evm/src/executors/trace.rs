@@ -8,6 +8,7 @@ use foundry_config::{Chain, Config, evm_spec_id};
 use foundry_evm_core::{
     backend::Backend,
     evm::{EvmEnvFor, EvmFactoryFor, FoundryEvmNetwork, SpecFor, TransactionRequestFor},
+    jit::SharedJitRunner,
     opts::{EvmOpts, ExecutionSpecContext, resolve_execution_spec},
 };
 use foundry_evm_hardforks::FoundryHardfork;
@@ -189,10 +190,13 @@ impl<FEN: FoundryEvmNetwork> TracingExecutor<FEN> {
         evm_opts.fork_state_by_number = false;
         evm_opts.infer_network_from_fork().await?;
         let networks = evm_opts.networks;
-        let fork = Backend::<FEN>::spawn_source(
+        let mut fork = Backend::<FEN>::spawn_source(
             evm_opts.get_fork(config, evm_opts.env.chain_id.unwrap_or_default(), None),
             evm_opts.local_evm_env::<FEN>(),
         )?;
+        if let Some(jit_runner) = SharedJitRunner::from_config(&evm_opts.jit) {
+            fork.set_jit_runner(Some(jit_runner));
+        }
         let (evm_env, tx) = fork.env(&evm_opts).await?;
         let remote = fork.fork().context("fork context is missing for tracing executor")?;
 

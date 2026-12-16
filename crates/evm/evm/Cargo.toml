@@ -62,7 +62,8 @@ tokio.workspace = true
 foundry-test-utils.workspace = true
 
 [features]
-default = ["optimism"]
+default = ["optimism", "jit"]
+jit = ["foundry-evm-core/jit"]
 monad = [
     "foundry-evm-core/monad",
     "foundry-evm-hardforks/monad",

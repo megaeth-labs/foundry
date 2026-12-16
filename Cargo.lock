@@ -5635,8 +5635,6 @@ dependencies = [
 [[package]]
 name = "evm2"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98278115ebae2ab2e5c169e55fdb5698f23ec1aef3438e62b94e24171a9cf646"
 dependencies = [
  "alloy-consensus",
  "alloy-eip7928",
@@ -5655,7 +5653,7 @@ dependencies = [
  "blst",
  "c-kzg",
  "derive-where",
- "evm2-macros",
+ "evm2-macros 1.0.0",
  "k256 0.14.0",
  "once_cell",
  "p256 0.14.0",
@@ -5700,12 +5698,32 @@ dependencies = [
 [[package]]
 name = "evm2-macros"
 version = "1.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "evm2-macros"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4435338995008484abe702c73c351e2b1510aa52426c958ae852cc881e9f3167"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "evm2-myelin"
+version = "0.1.0"
+dependencies = [
+ "alloy-primitives",
+ "evm2",
+ "myelin-core",
+ "parking_lot 0.12.5",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -6770,7 +6788,8 @@ dependencies = [
  "base-evm2",
  "ephyra",
  "evm2",
- "evm2-macros",
+ "evm2-macros 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "evm2-myelin",
  "eyre",
  "foundry-cheatcodes-spec",
  "foundry-common",
@@ -9065,7 +9084,7 @@ dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
  "evm2",
- "evm2-macros",
+ "evm2-macros 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
@@ -9104,6 +9123,17 @@ name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
+
+[[package]]
+name = "myelin-core"
+version = "0.1.0"
+dependencies = [
+ "alloy-primitives",
+ "bumpalo",
+ "libc",
+ "parking_lot 0.12.5",
+ "rustc-hash",
+]
 
 [[package]]
 name = "native-tls"
@@ -14243,7 +14273,7 @@ dependencies = [
  "commonware-utils",
  "derive_more",
  "evm2",
- "evm2-macros",
+ "evm2-macros 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "reth-chainspec",
  "reth-consensus",
  "reth-consensus-common",

@@ -59,6 +59,7 @@ use foundry_evm::{
             EthEvmNetwork, EvmEnvFor, EvmFactoryFor, FoundryEvmNetwork, SpecFor, TempoEvmNetwork,
             TransactionRequestFor,
         },
+        jit::SharedJitRunner,
     },
     executors::ExecutorBuilder,
     hardforks::ExecutionSpec,
@@ -1286,10 +1287,13 @@ impl<FEN: FoundryEvmNetwork> ScriptConfig<FEN> {
     ) -> Result<Self> {
         // Linking and execution share the backend created here, before any preflight reads.
         prepare_script_source(&mut config, &mut evm_opts, None).await?;
-        let backend = Backend::spawn_source(
+        let mut backend = Backend::spawn_source(
             evm_opts.get_fork(&config, evm_opts.env.chain_id.unwrap_or_default(), None),
             evm_opts.local_evm_env::<FEN>(),
         )?;
+        if let Some(jit_runner) = SharedJitRunner::from_config(&evm_opts.jit) {
+            backend.set_jit_runner(Some(jit_runner));
+        }
         let sender_nonce = if let Some(sender_nonce) = sender_nonce_override {
             sender_nonce
         } else if evm_opts.fork_url.is_some() {

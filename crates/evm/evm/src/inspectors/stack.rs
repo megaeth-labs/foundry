@@ -520,6 +520,10 @@ pub struct InspectorStackInner {
     pub batch_rewrite_process_salt: Option<u64>,
     /// Shared cancellation state for interruptible EVM execution.
     execution_cancellation: Option<EvmExecutionCancellation>,
+    /// Avoids adding per-opcode `CANCELLATION_POLL_OPCODES` to `inspector_config().steps()` when
+    /// native JIT execution is active; cancellation is still checked at frame entry and between
+    /// calls.
+    defer_cancellation_step_poll: bool,
     /// Counts cancellation polls; the deadline is read once every [`DEADLINE_POLL_INTERVAL`].
     cancellation_poll_counter: u8,
     /// Whether this inspector halted the current execution due to cancellation.
@@ -783,6 +787,14 @@ impl<FEN: FoundryEvmNetwork> InspectorStack<FEN> {
     #[inline]
     pub(crate) fn set_execution_cancellation(&mut self, cancellation: EvmExecutionCancellation) {
         self.execution_cancellation = Some(cancellation);
+    }
+
+    /// Controls whether cancellation skips per-opcode stepping (`CANCELLATION_POLL_OPCODES`) so
+    /// native JIT execution can run unstepped while checking cancellation at frame entry and
+    /// between calls.
+    #[inline]
+    pub(crate) fn set_defer_cancellation_step_poll(&mut self, defer: bool) {
+        self.inner.defer_cancellation_step_poll = defer;
     }
 
     /// Returns whether this inspector halted execution due to cancellation.
@@ -2269,7 +2281,7 @@ impl<FEN: FoundryEvmNetwork> Inspector<TypesFor<FEN>> for InspectorStackRefMut<'
             return InspectorConfig::new();
         }
         let mut steps = self.cheatcodes.as_deref().map_or(OpcodeSet::EMPTY, Cheatcodes::steps);
-        if inner.execution_cancellation.is_some() {
+        if inner.execution_cancellation.is_some() && !inner.defer_cancellation_step_poll {
             steps = steps.union(CANCELLATION_POLL_OPCODES);
         }
         // evm2 reads the config after every call, so the common case without other stepping
@@ -2281,6 +2293,16 @@ impl<FEN: FoundryEvmNetwork> Inspector<TypesFor<FEN>> for InspectorStackRefMut<'
     }
 
     fn initialize_interp(&mut self, interp: &mut InterpreterFor<'_, '_, FEN>) {
+        if self.inner.defer_cancellation_step_poll
+            && self
+                .inner
+                .execution_cancellation
+                .as_ref()
+                .is_some_and(|cancellation| cancellation.should_stop(true))
+        {
+            self.cancel_execution(interp);
+            return;
+        }
         self.refresh_cheat_steps();
         let depth = interp.message().depth;
         if let Some(cheats) = self.cheatcodes.as_deref_mut()
@@ -3399,6 +3421,11 @@ mod tests {
                 op::CREATE2,
             ])
         );
+        // When native JIT defers per-opcode cancellation polls, cancellation stops adding
+        // `CANCELLATION_POLL_OPCODES` to the stepped set.
+        stack.set_defer_cancellation_step_poll(true);
+        assert_eq!(steps(&mut stack), set(&[op::REVERT, op::EXTCODESIZE]));
+        stack.set_defer_cancellation_step_poll(false);
 
         // Edge coverage steps jumps and `CODECOPY`, and the script inspector steps `ADDRESS`.
         let mut campaign = InspectorStack::<EthEvmNetwork>::new();

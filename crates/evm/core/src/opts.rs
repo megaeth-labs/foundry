@@ -151,6 +151,10 @@ pub struct EvmOpts {
     /// The CREATE2 deployer's address.
     pub create2_deployer: Address,
 
+    /// Native EVM JIT compilation settings.
+    #[serde(default)]
+    pub jit: foundry_config::JitConfig,
+
     /// Most recently discovered endpoint identity, cached for network dispatch and revalidation.
     ///
     /// An identity without Anvil metadata also stands in for later identity snapshots of the same
@@ -354,6 +358,7 @@ impl Default for EvmOpts {
             enable_tx_gas_limit: false,
             networks: NetworkConfigs::default(),
             create2_deployer: DEFAULT_CREATE2_DEPLOYER,
+            jit: foundry_config::JitConfig::default(),
             fork_endpoint: None,
             expected_fork_endpoint: None,
             fork_network_is_inferred: false,

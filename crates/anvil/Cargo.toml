@@ -146,7 +146,8 @@ foundry-test-utils.workspace = true
 tempo-precompiles = { workspace = true, features = ["rpc"] }
 
 [features]
-default = ["cli", "jemalloc", "asm-keccak", "optimism", "js-tracer"]
+default = ["cli", "jemalloc", "asm-keccak", "optimism", "js-tracer", "jit"]
+jit = ["foundry-evm-core/jit"]
 monad = [
     "dep:monad-evm2",
     "foundry-config/monad",

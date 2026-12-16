@@ -218,6 +218,39 @@ impl SharedFuzzState {
 pub type CounterexampleMinimizer<'a> =
     &'a dyn Fn(&BaseCounterExample, &mut dyn FnMut(&Bytes) -> bool) -> Option<Bytes>;
 
+/// Failure snapshot captured from the winning failing fuzz worker so counterexample minimization
+/// can verify the replay reproduces the campaign's failure.
+#[derive(Clone, Debug)]
+enum CampaignFailure {
+    /// Captured with per-opcode failure provenance enabled during the campaign.
+    WithProvenance(RawFailure),
+    /// Captured during a JIT fuzz campaign that deferred provenance stepping until a failure was
+    /// observed; the replay enables provenance and matches all non-provenance failure fields.
+    WithoutProvenance {
+        exit_reason: Option<evm2::interpreter::InstrStop>,
+        result: Bytes,
+        reverter: Option<Address>,
+        gas_used: u64,
+    },
+}
+
+impl CampaignFailure {
+    fn matches_replay(&self, replay: Option<&RawFailure>) -> bool {
+        let Some(replay) = replay else {
+            return false;
+        };
+        match self {
+            Self::WithProvenance(expected) => replay == expected,
+            Self::WithoutProvenance { exit_reason, result, reverter, gas_used } => {
+                replay.exit_reason == *exit_reason
+                    && replay.result == *result
+                    && replay.reverter == *reverter
+                    && replay.gas_used == *gas_used
+            }
+        }
+    }
+}
+
 /// Wrapper around an [`Executor`] which provides fuzzing support using [`proptest`].
 ///
 /// After instantiation, calling `fuzz` will proceed to hammer the deployed smart contract with
@@ -291,8 +324,11 @@ impl<FEN: FoundryEvmNetwork> FuzzedExecutor<FEN> {
         // the debug recorder and the shown case runs again with it.
         let recorder = self.executor_f.inspector_mut().debug_recorder.take();
         // Minimization replays the counterexample and needs to know whether it failed where the
-        // campaign did.
-        if minimize.is_some() {
+        // campaign did. When native JIT execution is active, defer provenance stepping (`JUMPI`,
+        // `REVERT`, `INVALID`) until a failure actually occurs so passing fuzz runs execute
+        // natively at full JIT speed.
+        let defer_provenance_for_jit = self.executor_f.backend().jit_runner().is_some();
+        if minimize.is_some() && !defer_provenance_for_jit {
             self.executor_f.inspector_mut().collect_failure_provenance(true);
         }
 
@@ -339,6 +375,9 @@ impl<FEN: FoundryEvmNetwork> FuzzedExecutor<FEN> {
         if let Some(minimize) = minimize
             && let Some(campaign_failure) = campaign_failure
         {
+            if defer_provenance_for_jit {
+                self.executor_f.inspector_mut().collect_failure_provenance(true);
+            }
             self.executor_f.inspector_mut().collect_failure_identity(true);
             self.minimize_counterexample(
                 &mut result,
@@ -431,7 +470,7 @@ impl<FEN: FoundryEvmNetwork> FuzzedExecutor<FEN> {
         &mut self,
         result: &mut FuzzTestResult,
         shown_case: &mut Option<ReplayCase>,
-        campaign_failure: &RawFailure,
+        campaign_failure: &CampaignFailure,
         func: &Function,
         address: Address,
         rd: &RevertDecoder,
@@ -455,7 +494,7 @@ impl<FEN: FoundryEvmNetwork> FuzzedExecutor<FEN> {
             return;
         };
         let Some(expected) = original.failure_identity.filter(|_| {
-            original.raw_failure().as_ref() == Some(campaign_failure)
+            campaign_failure.matches_replay(original.raw_failure().as_ref())
                 && !original.has_state_snapshot_failure
         }) else {
             return;
@@ -776,7 +815,7 @@ impl<FEN: FoundryEvmNetwork> FuzzedExecutor<FEN> {
         mut workers: Vec<WorkerState<FEN>>,
         func: &Function,
         shared_state: &SharedFuzzState,
-    ) -> (FuzzTestResult, Option<ReplayCase>, Option<RawFailure>) {
+    ) -> (FuzzTestResult, Option<ReplayCase>, Option<CampaignFailure>) {
         self.write_branch_frontiers(&mut workers, func);
 
         let mut result = FuzzTestResult::default();
@@ -835,7 +874,17 @@ impl<FEN: FoundryEvmNetwork> FuzzedExecutor<FEN> {
                     let reason = reason.to_string();
                     result.reason = (!reason.is_empty()).then_some(reason);
                     if let Some((tx, call)) = counterexample {
-                        campaign_failure = call.raw_failure();
+                        campaign_failure =
+                            call.raw_failure().map(CampaignFailure::WithProvenance).or_else(|| {
+                                self.executor_f.backend().jit_runner().is_some().then(|| {
+                                    CampaignFailure::WithoutProvenance {
+                                        exit_reason: call.exit_reason,
+                                        result: call.result.clone(),
+                                        reverter: call.reverter,
+                                        gas_used: call.gas_used,
+                                    }
+                                })
+                            });
                         let args =
                             tx.call_details.calldata.get(4..).map_or_else(Vec::new, |data| {
                                 func.abi_decode_input(data).unwrap_or_default()

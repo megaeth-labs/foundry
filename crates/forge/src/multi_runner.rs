@@ -26,7 +26,10 @@ use foundry_compilers::{
 use foundry_config::{Config, FoundryHardfork, InlineConfig};
 use foundry_evm::{
     backend::Backend,
-    core::evm::{EvmEnvFor, EvmFactoryFor, FoundryEvmNetwork, SpecFor, TransactionRequestFor},
+    core::{
+        evm::{EvmEnvFor, EvmFactoryFor, FoundryEvmNetwork, SpecFor, TransactionRequestFor},
+        jit::SharedJitRunner,
+    },
     decode::RevertDecoder,
     executors::{EarlyExit, Executor, ExecutorBuilder, ReplayObservation, ShowmapDomain},
     fuzz::{
@@ -793,9 +796,15 @@ impl MultiContractRunnerBuilder {
         mut evm_env: EvmEnvFor<FEN>,
         tx: TransactionRequestFor<FEN>,
         evm_opts: EvmOpts,
-        backend: Backend<FEN>,
-        executor_builder: ExecutorBuilder<FEN>,
+        mut backend: Backend<FEN>,
+        mut executor_builder: ExecutorBuilder<FEN>,
     ) -> Result<MultiContractRunner<FEN>> {
+        let jit_runner =
+            backend.jit_runner().cloned().or_else(|| SharedJitRunner::from_config(&evm_opts.jit));
+        if let Some(jit_runner) = jit_runner {
+            backend.set_jit_runner(Some(jit_runner.clone()));
+            executor_builder = executor_builder.jit_runner(Some(jit_runner));
+        }
         let root = &self.config.root;
         let coverage_artifacts = self
             .line_coverage

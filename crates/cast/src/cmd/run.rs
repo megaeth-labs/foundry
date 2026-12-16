@@ -38,7 +38,7 @@ use evm2::{
 };
 use eyre::{Result, WrapErr};
 use foundry_cli::{
-    opts::{EtherscanOpts, RpcOpts, TracingArgs},
+    opts::{EtherscanOpts, JitArgs, RpcOpts, TracingArgs},
     utils::{TraceResult, init_progress},
 };
 use foundry_common::{
@@ -177,6 +177,10 @@ pub struct RunArgs {
     /// Enable the tx gas limit checks as imposed by Osaka (EIP-7825) and Amsterdam (EIP-8037).
     #[arg(long)]
     pub enable_tx_gas_limit: bool,
+
+    /// Native EVM JIT compilation options.
+    #[command(flatten)]
+    pub jit: JitArgs,
 }
 
 /// Target transaction resolved up front by [`RunArgs::fetch_target`], before any per-network
@@ -1296,7 +1300,9 @@ impl figment::Provider for RunArgs {
             map.insert("evm_version".into(), figment::value::Value::serialize(evm_version)?);
         }
 
-        Ok(Map::from([(Config::selected_profile(), map)]))
+        let mut data = Map::from([(Config::selected_profile(), map)]);
+        self.jit.apply_to_global_dict(data.entry(Profile::Global).or_default());
+        Ok(data)
     }
 }
 
