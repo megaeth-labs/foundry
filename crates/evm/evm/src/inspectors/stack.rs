@@ -25,7 +25,7 @@ use foundry_common::{compile::Analysis, sh_warn};
 use foundry_config::FuzzCorpusConfig;
 use foundry_evm_core::{
     backend::{Backend, DatabaseError, transaction_error},
-    constants::{CHEATCODE_ADDRESS, DEFAULT_CREATE2_DEPLOYER_CODEHASH},
+    constants::{CHEATCODE_ADDRESS, DEFAULT_CREATE2_DEPLOYER_CODEHASH, HARDHAT_CONSOLE_ADDRESS},
     evm::{
         BlockEnvFor, DestructedAccount, EthEvmNetwork, EvmEnvFor, EvmFactoryFor, ExecutedNested,
         FoundryEvmExt, FoundryEvmFactory, FoundryEvmFor, FoundryEvmNetwork, FoundryExecutionHooks,
@@ -793,7 +793,7 @@ impl<FEN: FoundryEvmNetwork> InspectorStack<FEN> {
     /// native JIT execution can run unstepped while checking cancellation at frame entry and
     /// between calls.
     #[inline]
-    pub(crate) fn set_defer_cancellation_step_poll(&mut self, defer: bool) {
+    pub(crate) const fn set_defer_cancellation_step_poll(&mut self, defer: bool) {
         self.inner.defer_cancellation_step_poll = defer;
     }
 
@@ -2292,6 +2292,65 @@ impl<FEN: FoundryEvmNetwork> Inspector<TypesFor<FEN>> for InspectorStackRefMut<'
         InspectorConfig::new().with_steps(steps.union(inner.static_steps::<FEN>().0))
     }
 
+    #[inline]
+    fn observes_pure_static_call(&self, target: &Address) -> bool {
+        let inner = &*self.inner;
+        if *target == CHEATCODE_ADDRESS
+            || *target == HARDHAT_CONSOLE_ADDRESS
+            || inner.extra_cheatcode_addresses.contains(target)
+            || *target == arbitrum::ARB_SYS_ADDRESS
+            || hyperevm::is_read_precompile(*target)
+        {
+            return true;
+        }
+        if inner.chisel_state.is_some()
+            || inner.debug_recorder.is_some()
+            || inner.edge_coverage.is_some()
+            || inner.line_coverage.is_some()
+            || inner.printer.is_some()
+            || inner.revert_diag.is_some()
+            || inner.script_execution_inspector.is_some()
+            || inner.tempo_labels.is_some()
+            || inner.tracer.is_some()
+            || inner.transient_storage_tracer.is_some()
+        {
+            return true;
+        }
+        if inner
+            .fuzzer
+            .as_deref()
+            .is_some_and(|f| f.call_generator.as_ref().is_some_and(|g| g.override_depth > 0))
+        {
+            return true;
+        }
+        if (inner.enable_isolation && !inner.in_inner_context)
+            || inner.fork_prefetch
+            || inner.pending_inner_root.is_some()
+            || inner
+                .execution_cancellation
+                .as_ref()
+                .is_some_and(|c| !inner.defer_cancellation_step_poll || c.should_stop(false))
+        {
+            return true;
+        }
+        #[cfg(test)]
+        if inner.early_exit_test_gate.is_some() {
+            return true;
+        }
+        let backend = self.backend.backend();
+        if backend.lifecycle().pending_env().is_some() || backend.is_forked_mode() {
+            return true;
+        }
+        self.cheatcodes.as_deref().is_some_and(|cheats| cheats.observes_pure_static_call(target))
+    }
+
+    #[inline]
+    fn on_bypassed_static_call(&mut self, gas_limit: u64, gas_remaining: u64) {
+        if let Some(cheats) = self.cheatcodes.as_deref_mut() {
+            cheats.on_bypassed_static_call(gas_limit, gas_remaining);
+        }
+    }
+
     fn initialize_interp(&mut self, interp: &mut InterpreterFor<'_, '_, FEN>) {
         if self.inner.defer_cancellation_step_poll
             && self
@@ -3496,5 +3555,196 @@ mod tests {
         let addr_a = factory.create2_from_code(salt_a, init_code);
         let addr_b = factory.create2_from_code(salt_b, init_code);
         assert_ne!(addr_a, addr_b);
+    }
+
+    #[test]
+    fn observes_pure_static_call_exhaustive_predicate_and_bypass_gas() {
+        let mut backend = Backend::spawn(None, default_env::<EthEvmNetwork>()).unwrap();
+        let normal = Address::with_last_byte(0x42);
+
+        let mut stack = InspectorStack::<EthEvmNetwork>::new();
+        stack.set_cheatcodes(Cheatcodes::new(Default::default()));
+        stack.collect_logs(Some(false));
+        stack.set_fuzzer(Fuzzer::default());
+
+        // Clean stack with Cheatcodes + LogCollector + idle Fuzzer does NOT observe normal targets.
+        assert!(!stack.as_inspector(&mut backend).observes_pure_static_call(&normal));
+
+        // 1. Special target exclusions.
+        assert!(stack.as_inspector(&mut backend).observes_pure_static_call(&CHEATCODE_ADDRESS));
+        assert!(
+            stack.as_inspector(&mut backend).observes_pure_static_call(&HARDHAT_CONSOLE_ADDRESS)
+        );
+        assert!(
+            stack.as_inspector(&mut backend).observes_pure_static_call(&arbitrum::ARB_SYS_ADDRESS)
+        );
+        let hyper_precompile = hyperevm::read_precompiles().next().unwrap();
+        assert!(stack.as_inspector(&mut backend).observes_pure_static_call(&hyper_precompile));
+        assert!(
+            stack
+                .as_inspector(&mut backend)
+                .observes_pure_static_call(&foundry_evm_core::constants::DEFAULT_CREATE2_DEPLOYER)
+        );
+        static EXTRA: [Address; 1] = [Address::with_last_byte(0xee)];
+        {
+            let mut s = stack.clone();
+            s.set_extra_cheatcode_addresses(&EXTRA);
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&EXTRA[0]));
+        }
+
+        // 2. Sub-inspectors.
+        {
+            let mut s = stack.clone();
+            s.set_chisel(ChiselState::new(None));
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.collect_edge_coverage(true);
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.collect_line_coverage(true);
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.print(true);
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.tracing_requirements(TraceRequirements::none().with_calls(true));
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.script(Address::with_last_byte(1));
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.inner.transient_storage_tracer = Some(Box::default());
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.inner.revert_diag = Some(Box::default());
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.inner.debug_recorder = Some(Box::default());
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+
+        // 3. InspectorStackInner flags & live cancellation check.
+        {
+            let mut s = stack.clone();
+            s.enable_isolation(true);
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+            // Inside an already-isolated inner transaction (`in_inner_context`), nested
+            // STATICCALLs are never isolated again and may inline freely.
+            s.inner.in_inner_context = true;
+            assert!(!s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.fork_prefetch(true);
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            let ee = EarlyExit::new(false);
+            s.set_execution_cancellation(EvmExecutionCancellation::early_exit(ee.clone()));
+            // Without deferred cancellation polling, cancellation steps jumps/calls -> observes.
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+            // With deferred polling enabled and not triggered -> does NOT observe.
+            s.set_defer_cancellation_step_poll(true);
+            assert!(!s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+            // Live Ctrl+C atomic signal flips immediately to observing!
+            ee.record_ctrl_c();
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+
+        // 4. Cheatcodes stepping & non-stepping fields.
+        {
+            let mut s = stack.clone();
+            s.collect_failure_identity(true);
+            s.pause_failure_identity(true);
+            assert_eq!(s.cheatcodes.as_ref().unwrap().steps(), OpcodeSet::EMPTY);
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().recording_accesses = true;
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().block = Some(Default::default());
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().core.recorded_logs = Some(Vec::new());
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().core.access_list = Some(Default::default());
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().core.mocked_calls.entry(normal).or_default();
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().core.mocked_functions.entry(normal).or_default();
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().core.expected_calls.entry(normal).or_default();
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().core.symbolic_helper_revert =
+                Some((normal, vec![[0; 4]], Bytes::new()));
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().halted_frame_gas = Some((1, 100));
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().pending_create2_redirects.push((1, None, false));
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+        {
+            let mut s = stack.clone();
+            s.cheatcodes.as_mut().unwrap().gas_metering.set_isolated_snapshot_gas_used(100, 0);
+            assert!(s.as_inspector(&mut backend).observes_pure_static_call(&normal));
+        }
+
+        // 5. on_bypassed_static_call updates lastCallGas / lastFrameGas / snapshotGasLast*.
+        stack.as_inspector(&mut backend).on_bypassed_static_call(100_000, 99_123);
+        let gm = &stack.cheatcodes.as_ref().unwrap().gas_metering;
+        let last_call = gm.last_call_gas.as_ref().expect("last_call_gas set");
+        let last_frame = gm.last_frame_gas.as_ref().expect("last_frame_gas set");
+        assert_eq!(last_call.gasLimit, 100_000);
+        assert_eq!(last_call.gasTotalUsed, 877);
+        assert_eq!(last_call.gasMemoryUsed, 0);
+        assert_eq!(last_call.gasRefunded, 0);
+        assert_eq!(last_call.gasRemaining, 99_123);
+        assert_eq!(last_call.gasStateUsed, 0);
+        assert_eq!(last_frame.gasTotalUsed, 877);
+        assert_eq!(last_frame.gasRemaining, 99_123);
     }
 }

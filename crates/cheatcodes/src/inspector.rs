@@ -2187,6 +2187,61 @@ impl<FEN: FoundryEvmNetwork> Cheatcodes<FEN> {
         self.env_overrides.is_any_set()
     }
 
+    /// Returns whether any active cheatcode state observes a succeeding read-only-leaf
+    /// `STATICCALL` to `target`.
+    ///
+    /// Returning `false` certifies that running `call_with_executor`, `initialize_interp_hook`,
+    /// and `call_end_hook` for a succeeding leaf `STATICCALL` (no `SSTORE`, `LOG`, nested calls,
+    /// or host ops) to `target` has zero side effects other than updating `last_call_gas`,
+    /// `last_frame_gas`, `last_call_snapshot_gas_used`, and `last_frame_snapshot_gas_used`, which
+    /// the caller reports via [`Self::on_bypassed_static_call`].
+    #[inline]
+    pub fn observes_pure_static_call(&self, target: &Address) -> bool {
+        *target == CHEATCODE_ADDRESS
+            || *target == HARDHAT_CONSOLE_ADDRESS
+            || self.extra_cheatcode_addresses.contains(target)
+            || self.is_create2_deployer(*target)
+            || self.steps() != OpcodeSet::EMPTY
+            || self.failure_trace.is_some()
+            || self.block.is_some()
+            || !self.pranks.is_empty()
+            || !self.next_call_gas_prices.pending.is_empty()
+            || !self.next_call_gas_prices.restores.is_empty()
+            || !self.core.mocked_calls.is_empty()
+            || !self.core.mocked_functions.is_empty()
+            || !self.core.expected_calls.is_empty()
+            || self.core.symbolic_helper_revert.is_some()
+            || self.core.access_list.is_some()
+            || self.core.recorded_logs.is_some()
+            || self.expected_revert.is_some()
+            || self.assume_no_revert.is_some()
+            || self.fork_revert_diagnostic.is_some()
+            || self.execution_evm_version.is_some()
+            || self.halted_frame_gas.is_some()
+            || self.gas_metering.isolated_snapshot_gas_used.is_some()
+            || !self.pending_create2_redirects.is_empty()
+    }
+
+    /// Records the gas usage of a succeeding read-only-leaf `STATICCALL` whose inspector hooks
+    /// were bypassed by a native execution engine, keeping `lastCallGas`, `lastFrameGas`, and
+    /// `snapshotGasLast*` bit-exact.
+    #[inline]
+    pub fn on_bypassed_static_call(&mut self, gas_limit: u64, gas_remaining: u64) {
+        let gas_used = gas_limit.saturating_sub(gas_remaining);
+        let gas = Vm::Gas {
+            gasLimit: gas_limit,
+            gasTotalUsed: gas_used,
+            gasMemoryUsed: 0,
+            gasRefunded: 0,
+            gasRemaining: gas_remaining,
+            gasStateUsed: 0,
+        };
+        self.gas_metering.last_call_gas = Some(gas.clone());
+        self.gas_metering.last_frame_gas = Some(gas);
+        self.gas_metering.last_call_snapshot_gas_used = gas_used;
+        self.gas_metering.last_frame_snapshot_gas_used = gas_used;
+    }
+
     /// Called after a frame interpreter has been initialized.
     pub fn initialize_interp_hook(&mut self, interp: &mut InterpreterFor<'_, '_, FEN>) {
         // When the first interpreter is initialized we've circumvented the balance and gas checks,
