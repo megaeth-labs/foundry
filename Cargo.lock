@@ -5635,6 +5635,7 @@ dependencies = [
 [[package]]
 name = "evm2"
 version = "1.0.0"
+source = "git+https://github.com/megaeth-labs/evm2.git?branch=myelin-hooks#0f3b7d4eee028591a31e1b4d6c61c7e93ef5b9c7"
 dependencies = [
  "alloy-consensus",
  "alloy-eip7928",
@@ -5653,7 +5654,7 @@ dependencies = [
  "blst",
  "c-kzg",
  "derive-where",
- "evm2-macros 1.0.0",
+ "evm2-macros 1.0.0 (git+https://github.com/megaeth-labs/evm2.git?branch=myelin-hooks)",
  "k256 0.14.0",
  "once_cell",
  "p256 0.14.0",
@@ -5698,15 +5699,6 @@ dependencies = [
 [[package]]
 name = "evm2-macros"
 version = "1.0.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.9",
-]
-
-[[package]]
-name = "evm2-macros"
-version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4435338995008484abe702c73c351e2b1510aa52426c958ae852cc881e9f3167"
 dependencies = [
@@ -5716,8 +5708,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "evm2-macros"
+version = "1.0.0"
+source = "git+https://github.com/megaeth-labs/evm2.git?branch=myelin-hooks#0f3b7d4eee028591a31e1b4d6c61c7e93ef5b9c7"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
 name = "evm2-myelin"
 version = "0.1.0"
+source = "git+https://github.com/megaeth-labs/myelin.git?branch=main#874e2910e9c3fa2887888bc347298f15a8efd88c"
 dependencies = [
  "alloy-primitives",
  "evm2",
@@ -9127,6 +9130,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 [[package]]
 name = "myelin-core"
 version = "0.1.0"
+source = "git+https://github.com/megaeth-labs/myelin.git?branch=main#874e2910e9c3fa2887888bc347298f15a8efd88c"
 dependencies = [
  "alloy-primitives",
  "bumpalo",
